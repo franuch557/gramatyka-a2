@@ -41,6 +41,8 @@
     }
     return out;
   }
-  const api = { same, diff };
+  // Is the answer right by the key? t.p is the task type: A = option index, B = list of gaps, C = sentence.
+  const exact = (t, g) => t.p === 'A' ? g === t.a : t.p === 'B' ? Array.isArray(g) && t.a.every((a, k) => same(g[k] || '', a)) : typeof g === 'string' && same(g, t.a);
+  const api = { same, diff, exact };
   if (typeof module !== 'undefined') module.exports = api; else root.Check = api;
 })(this);

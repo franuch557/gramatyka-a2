@@ -23,7 +23,7 @@
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { document.getElementById('storage-warning').hidden = false; }
     badge();
   };
-  const write = (id, ok, prev, given) => { db.results[id] = { r: ok ? 1 : 0, f: prev ? prev.f : ok ? 1 : 0, n: (prev ? prev.n : 0) + 1, t: Date.now(), g: given, h: prev ? prev.h : given }; save(); };
+  const write = (id, ok, prev, given, attempt) => { db.results[id] = { r: ok ? 1 : 0, f: prev ? prev.f : ok ? 1 : 0, n: (prev ? prev.n : 0) + 1, t: Date.now(), g: given, h: prev ? prev.h : given }; save(); Sync.add([{ c: attempt, k: id, o: ok ? 1 : 0, g: given, t: Date.now() }]); };
   const stat = list => {
     const done = list.map(t => db.results[t.id]).filter(Boolean), ok = done.filter(r => r.r).length;
     return { total: list.length, done: done.length, ok, bad: done.length - ok,
@@ -41,6 +41,7 @@
   const plural = (n, a, b, c) => `${n} ${n === 1 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? b : c}`;
   const zad = n => plural(n, 'zadanie', 'zadania', 'zadań');
   const bar = x => `<span class="bar" role="img" aria-label="Dobrze: ${x.ok}, źle: ${x.bad}, niezrobione: ${x.total - x.done}"><i class="ok" style="width:${x.ok / x.total * 100}%"></i><i class="bad" style="width:${x.bad / x.total * 100}%"></i></span>`;
+  const who = () => Sync.who();
   const on = (sel, ev, fn) => main.querySelectorAll(sel).forEach(el => el.addEventListener(ev, e => fn(el, e)));
 
   // ---------- screens ----------
@@ -53,6 +54,7 @@
         ${weak.length ? `<ol>${weak.map(x => `<li><div><a href="#/dzial/${x.s.id}">${esc(x.s.title)}</a><span>${x.pct}% poprawnych, ${plural(x.bad, 'błąd', 'błędy', 'błędów')}</span></div><a class="btn small" href="#/cwicz/${x.s.id}">Ćwicz</a></li>`).join('')}</ol>`
         : `<p>${rank.length ? 'W działach z rankingu nie masz teraz żadnych błędów.' : `Dział trafia do rankingu, gdy zrobisz w nim co najmniej ${MIN} zadań.`}</p>`}
       </section>
+      <p class="account">${who() ? `Wyniki zapisują się dla nauczyciela: <b>${esc(who().name)}</b>, ${esc(who().class)}. <a href="#/konto">Konto</a>` : 'Masz kod od nauczyciela? <a href="#/konto">Wpisz kod</a>'}</p>
       <div class="legend"><span><i class="ok"></i>dobrze</span><span><i class="bad"></i>źle</span><span><i></i>niezrobione</span></div>
       <ol class="list">${sections.map(s => { const x = stat(of(s)); return `<li><a href="#/dzial/${s.id}"><b class="num">${s.id}</b><span class="name">${esc(s.title)}</span>${bar(x)}<span class="count">${x.done}/${x.total}</span><span class="pct">${x.pct === null ? '' : x.pct + '%'}</span></a></li>`; }).join('')}</ol>`;
   }
@@ -77,7 +79,7 @@
     const next = () => { i++; i < list.length ? show() : summary(); };
 
     function show() {
-      const t = list[i], prev = db.results[t.id];
+      const t = list[i], prev = db.results[t.id], attempt = Sync.uuid();
       const job = { A: 'Wybierz poprawną odpowiedź.', B: t.s.id === 9 ? 'Wpisz when albo while.' : 'Wpisz poprawną formę.', C: 'Przetłumacz na angielski.' }[t.p];
       const body = t.p === 'A'
         ? `<p class="q" lang="en">${gaps(t, () => '<span class="gap">&nbsp;</span>')}</p><div class="opts">${t.options.map((o, k) => `<button type="button" data-k="${k}"><b>${'ABCD'[k]}</b><span lang="en">${esc(o)}</span></button>`).join('')}</div>`
@@ -93,7 +95,7 @@
       const fb = document.getElementById('fb'), form = main.querySelector('form');
       let locked = false;
 
-      const finish = (ok, given) => { write(t.id, ok, prev, given); log[i] = { t, ok }; };
+      const finish = (ok, given) => { write(t.id, ok, prev, given, attempt); log[i] = { t, ok }; };
       const nextBtn = () => `<button type="button" class="btn" id="next">${i + 1 < list.length ? 'Następne' : 'Zobacz wynik'}</button>`;
       const wireNext = () => { const b = document.getElementById('next'); b.onclick = next; b.focus(); };
       const note = t.s.id === 9 && (t.p === 'A' ? t.options[t.a] : t.p === 'B' ? t.a[0] : '').toLowerCase() === 'while';
@@ -191,13 +193,14 @@
       ${rank.length ? `<div class="scroll"><table>${head}<tbody>${rank.map((x, k) => row(x.s, k + 1)).join('')}</tbody></table></div>` : `<p>Ranking pojawi się, gdy w którymś dziale zrobisz co najmniej ${MIN} zadań.</p>`}
       <p class="hint">Procent liczy się z ostatniej odpowiedzi na każde zadanie, więc rośnie, gdy poprawiasz błędy. Kolumna „Za 1. razem” pokazuje pierwsze podejście i się nie zmienia.</p>
       ${rest.length && rank.length ? `<h2>Za mało odpowiedzi, żeby ocenić</h2><ul class="rest">${rest.map(s => `<li><a href="#/dzial/${s.id}">${esc(s.title)}</a> <span>${stat(of(s)).done}/${MIN}</span></li>`).join('')}</ul>` : ''}
-      <h2>Kopia wyników</h2><p>Wyniki są zapisane tylko w tej przeglądarce. Plik z kopią pozwala je odzyskać albo przenieść na inny komputer.</p>
-      <div class="actions"><button class="btn ghost" id="export">Zapisz kopię</button><label class="btn ghost">Wczytaj kopię<input type="file" id="import" accept=".json,application/json"></label><button class="btn poor" id="reset">Wyczyść wyniki</button></div><p id="msg" role="status"></p>`;
+      <h2>Kopia wyników</h2><p>${who() ? 'Wyniki są zapisane na Twoim koncie ucznia. Na innym urządzeniu wystarczy wpisać ten sam kod.' : 'Wyniki są zapisane tylko w tej przeglądarce. Plik z kopią pozwala je odzyskać albo przenieść na inny komputer.'}</p>
+      <div class="actions"><button class="btn ghost" id="export">Zapisz kopię</button>${who() ? '' : '<label class="btn ghost">Wczytaj kopię<input type="file" id="import" accept=".json,application/json"></label><button class="btn poor" id="reset">Wyczyść wyniki</button>'}</div><p id="msg" role="status"></p>`;
     const msg = t => { document.getElementById('msg').textContent = t; };
     document.getElementById('export').onclick = () => {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], { type: 'application/json' }));
       a.download = `wyniki-gramatyka-a2-${new Date().toLocaleDateString('sv')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); msg('Kopia zapisana w pobranych plikach.');
     };
+    if (who()) return; // the account keeps the full history, so it is not replaced or cleared here
     document.getElementById('import').onchange = async e => {
       let d = null; try { d = valid(JSON.parse(await e.target.files[0].text())); } catch (x) { /* handled below */ }
       if (!d) return msg('To nie jest plik z kopią wyników.');
@@ -215,10 +218,9 @@
     const en = v => `<span lang="en">${esc(v)}</span>`;
     const text = (t, g) => g === undefined ? 'nie zapisano' : g === '' ? 'brak („Nie wiem”)' : t.p === 'A' ? en(`${'ABCD'[g]}) ${t.options[g]}`) : en([].concat(g).join(' / '));
     const key = t => t.p === 'A' ? `${'ABCD'[t.a]}) ${t.options[t.a]}` : [].concat(t.a).join(' / ');
-    const exact = (t, g) => t.p === 'A' ? g === t.a : t.p === 'B' ? Array.isArray(g) && t.a.every((a, k) => Check.same(g[k] || '', a)) : typeof g === 'string' && Check.same(g, t.a);
     const item = t => {
       const v = db.results[t.id], ok = !!v.r, known = v.g !== undefined;
-      const own = ok && known && !exact(t, v.g);
+      const own = ok && known && !Check.exact(t, v.g);
       return `<li class="${ok ? 'ok' : 'bad'}"><b class="n">${t.n}.</b><div><p class="sq" ${t.p === 'C' ? '' : 'lang="en"'}>${esc(t.q).replace(/___/g, '<span class="gap">&nbsp;</span>')}</p>
         ${t.p === 'A' ? `<p class="so" lang="en">${t.options.map((o, k) => `<span>${'ABCD'[k]}) ${esc(o)}</span>`).join('')}</p>` : ''}
         <p><span class="k">Twoja odpowiedź:</span> <b class="mine">${text(t, v.g)}</b>${own ? ' <span class="k">(zaliczona przez Ciebie)</span>' : ''}</p>
@@ -255,15 +257,80 @@
     on('[data-i]', 'change', el => { if (el.checked) db.spoken[el.dataset.i] = 1; else delete db.spoken[el.dataset.i]; save(); });
   }
 
+  // ---------- student account ----------
+  const ASIDE = KEY + '-przed-kodem'; // results left out when joining; they come back after leaving the account
+  const asItems = () => Object.entries(db.results).flatMap(([k, v]) => {
+    const t = v.t || Date.now(), last = { c: Sync.uuid(), k, o: v.r, g: v.g, t };
+    return v.n > 1 ? [{ c: Sync.uuid(), k, o: v.f, g: v.h, t: t - 1, w: Math.min(v.n - 1, 1000), p: 1 }, last] : [last];
+  });
+  const TROUBLE = { offline: 'Brak internetu. Odpowiedzi są zapisane tutaj i wyślą się same, gdy wróci połączenie.', error: 'Serwer nie odpowiada. Odpowiedzi są zapisane tutaj i wyślą się później.' };
+
+  function account(info) {
+    const w = who();
+    if (w) {
+      const n = Sync.pending();
+      main.innerHTML = `<h1>${esc(w.name)}</h1><p class="lead">${esc(w.class)}. Nauczyciel widzi Twoje odpowiedzi, liczbę prób i daty ćwiczeń.</p>
+        <p>Twój kod: <b class="code">${esc(w.code.replace(/(.{4})/, '$1-'))}</b>. Wpisz go na telefonie albo innym komputerze, a wyniki się połączą.</p>
+        <p id="msg" role="status">${info || (n ? `Do wysłania: ${plural(n, 'odpowiedź', 'odpowiedzi', 'odpowiedzi')}.` : 'Wszystkie odpowiedzi są wysłane.')}</p>
+        <div class="actions"><a class="btn" href="#/">Ćwicz</a>${n ? '<button class="btn ghost" id="send">Wyślij teraz</button>' : ''}<button class="btn ghost" id="leave">Wyloguj z tej przeglądarki</button></div>`;
+      const send = document.getElementById('send');
+      if (send) send.onclick = async () => { send.disabled = true; const r = await Sync.sync(); account(r === 'gone' ? GONE : TROUBLE[r]); };
+      document.getElementById('leave').onclick = async () => {
+        if (Sync.pending()) await Sync.sync();
+        const left = Sync.pending();
+        if (left && !confirm(`Nie udało się wysłać: ${left}. Po wylogowaniu te odpowiedzi przepadną. Wylogować?`)) return;
+        Sync.leave();
+        let old = null; try { old = valid(JSON.parse(localStorage.getItem(ASIDE))); localStorage.removeItem(ASIDE); } catch (e) { /* nothing set aside */ }
+        db.results = old ? old.results : {}; save(); account('Wylogowano. Wyniki zostały na koncie, wrócą po wpisaniu kodu.');
+      };
+      return;
+    }
+    main.innerHTML = `<h1>Kod ucznia</h1><p class="lead">Kod dostajesz od nauczyciela. Po wpisaniu nauczyciel zobaczy Twoje odpowiedzi, liczbę prób i daty ćwiczeń, a Ty będziesz mieć te same wyniki na każdym urządzeniu.</p>
+      <form id="join" class="form"><label for="code">Kod</label><input id="code" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABCD-2345"><button class="btn">Dalej</button></form>
+      <div id="msg" role="status">${info ? `<p>${info}</p>` : ''}</div><p class="hint">Bez kodu też możesz ćwiczyć. Wyniki zostają wtedy tylko w tej przeglądarce.</p>`;
+    const msg = document.getElementById('msg');
+    document.getElementById('join').onsubmit = async e => {
+      e.preventDefault();
+      const code = document.getElementById('code').value, b = e.target.querySelector('button');
+      if (Sync.clean(code).length !== 8) { msg.innerHTML = '<p>Kod ma 8 znaków, np. ABCD-2345.</p>'; return; }
+      b.disabled = true; let s;
+      try { s = await Sync.find(code); } catch (x) { msg.innerHTML = `<p>${x.offline ? 'Brak internetu. Spróbuj, gdy wróci połączenie.' : 'Serwer nie odpowiada. Spróbuj za chwilę.'}</p>`; b.disabled = false; return; }
+      b.disabled = false;
+      if (!s) { msg.innerHTML = '<p>Nie ma takiego kodu. Sprawdź, czy dobrze go przepisujesz.</p>'; return; }
+      const enter = async keep => {
+        const items = keep ? asItems() : [];
+        if (!keep && Object.keys(db.results).length) { try { localStorage.setItem(ASIDE, JSON.stringify(db)); } catch (x) { /* storage is off */ } db.results = {}; save(); }
+        Sync.join(code, s); Sync.add(items);
+        msg.innerHTML = '<p>Łączę wyniki…</p>';
+        const r = await Sync.sync(); account(r === 'gone' ? GONE : TROUBLE[r]);
+      };
+      const n = Object.keys(db.results).length;
+      msg.innerHTML = `<div class="weak"><h2>${esc(s.name)}, ${esc(s.class)}</h2><p>${n ? `W tej przeglądarce są już wyniki: ${zad(n)}. Jeśli są Twoje, dodaj je do konta.` : 'Czy to Ty?'}</p>
+        <div class="actions"><button class="btn" id="yes">${n ? 'Dodaj moje wyniki' : 'Tak, to ja'}</button>${n ? '<button class="btn ghost" id="no">To nie moje, zacznij bez nich</button>' : ''}</div></div>`;
+      document.getElementById('yes').onclick = () => enter(true);
+      if (n) document.getElementById('no').onclick = () => enter(false);
+      document.getElementById('yes').focus();
+    };
+  }
+  const GONE = 'Nauczyciel usunął ten kod. Twoje wyniki zostały w tej przeglądarce.';
+
   // ---------- routing ----------
   function route() {
     const [, page = '', a, b] = location.hash.split('/'); onkey = null;
-    ({ dzial: () => section(a), cwicz: () => startSection(a, b), bledy: () => mistakes(a), statystyki: stats, test: () => sheet(a), gramatyka: reference, mowienie: talk }[page] || home)();
+    ({ dzial: () => section(a), cwicz: () => startSection(a, b), bledy: () => mistakes(a), statystyki: stats, test: () => sheet(a), gramatyka: reference, mowienie: talk, konto: () => account() }[page] || home)();
     const active = { dzial: '', cwicz: '', test: '' }[page] ?? page;
     document.querySelectorAll('nav a').forEach(x => x.getAttribute('href') === '#/' + active ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
     scrollTo(0, 0);
   }
   addEventListener('hashchange', route);
   document.querySelector('.skip').onclick = e => { e.preventDefault(); main.focus(); };
-  badge(); route();
+  Sync.onState = results => {
+    const next = valid({ results }), sum = x => Object.keys(x).sort().map(k => [k, x[k].r, x[k].f, x[k].n].join()).join(';');
+    if (!next) return;
+    const changed = sum(next.results) !== sum(db.results), [, page = '', a] = location.hash.split('/');
+    db.results = next.results; save();
+    // never redraw over a running practice or its summary
+    if (changed && (['', 'dzial', 'statystyki', 'test'].includes(page) || page === 'bledy' && !a)) { const y = scrollY; route(); scrollTo(0, y); }
+  };
+  badge(); route(); Sync.sync().then(r => { if (r === 'gone') { const el = main.querySelector('.account'); if (el) el.textContent = GONE; } });
 })();
